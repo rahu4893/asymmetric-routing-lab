@@ -1,0 +1,37 @@
+name: Verify Asymmetric Routing Lab
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux-netns-lab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure networking utilities
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq iproute2 iptables curl python3 >/dev/null
+          sudo modprobe nf_conntrack 2>/dev/null || true
+          chmod +x setup.sh break.sh fix.sh verify.sh cleanup.sh
+
+      - name: Run full break -> verify -> fix -> verify cycle
+        run: |
+          set -euo pipefail
+          sudo ./setup.sh
+          trap 'sudo ./cleanup.sh' EXIT
+
+          echo ">>> PHASE 1: Baseline (symmetric)"
+          sudo ./verify.sh expect-pass
+
+          echo ">>> PHASE 2: Inject asymmetric return via FW-B"
+          sudo ./break.sh
+          sudo ./verify.sh expect-fail
+
+          echo ">>> PHASE 3: Restore symmetric return via FW-A"
+          sudo ./fix.sh
+          sudo ./verify.sh expect-pass
